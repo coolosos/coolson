@@ -1,0 +1,26 @@
+name: coolson
+description: "Stream-based JSON to Dart object decoder/encoder with optional JSON Schema validation"
+version: 1.0.0
+repository: https://github.com/coolosos/coolson
+issue_tracker: https://github.com/coolosos/coolson/issues
+homepage: https://github.com/coolosos/coolson
+topics:
+  - json
+  - stream
+  - decoder
+  - encoder
+  - validation
+
+
+environment:
+  sdk: ">=3.10.0 <4.0.0"
+
+dependencies:
+  json_schema: any
+
+dev_dependencies:
+  mocktail: any
+  test: any
+  coolint: any
+  coverage: any
+

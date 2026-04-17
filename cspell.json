@@ -1,0 +1,39 @@
+{
+  "version": "0.2",
+  "$schema": "https://raw.githubusercontent.com/streetsidesoftware/cspell/main/cspell.schema.json",
+  "enableGlobDot": true,
+  "language": "en,es-ES,en-GB",
+  "words": [
+    "coolson",
+    "JsonDtoConverter",
+    "JsonStreamDecoder",
+    "SingleJsonDecoder",
+    "ListJsonDecoder",
+    "FirstJsonDecoder",
+    "MapToResponse",
+    "ListToResponse",
+    "Uint8ListUtf8Encoder",
+    "Uint8ListToResponse",
+    "asJsonStream",
+    "asJson",
+    "fromJson",
+    "schema",
+    "decodeStream",
+    "decodeIterable",
+    "bindStream",
+    "Mapper",
+    "json_schema",
+    "decoder",
+    "encoder"
+  ],
+  "useGitignore": true,
+  "ignorePaths": [
+    ".git/*",
+    ".git/!{COMMIT_EDITMSG,EDITMSG}",
+    ".git/*/**",
+    "test/*/**",
+    ".vscode",
+    ".gitignore",
+    "cspell.json"
+  ]
+}
