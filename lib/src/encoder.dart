@@ -46,6 +46,29 @@ extension Uint8ListToResponse on Uint8List {
   }
 }
 
+/// Extends [List] to provide NDJSON (newline-delimited JSON) streaming.
+///
+/// Each element becomes a separate line - ideal for true streaming processing.
+extension ListToNdJsonStream on List {
+  /// Returns a stream where each element is a newline-terminated JSON line.
+  /// The result is NOT a JSON array - each line is a standalone JSON object.
+  Stream<List<int>> get asNdJsonStream {
+    final encoder = const JsonEncoder();
+    final utf8 = const Utf8Encoder();
+
+    return Stream.fromIterable(this).map((element) {
+      final json = encoder.convert(element);
+      final bytes = utf8.convert(json);
+      // Add newline - remove trailing if present
+      if (bytes.last == 125) {
+        // }
+        return [...bytes, 10]; // \n
+      }
+      return bytes;
+    });
+  }
+}
+
 const utf8Encoder = Utf8Encoder();
 
 final class Uint8ListUtf8Encoder extends Converter<String, Uint8List> {

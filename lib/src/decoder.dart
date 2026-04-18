@@ -1,26 +1,3 @@
-// extension RequestBodyParsing on Request {
-//   Future<T> bodyAst<T>(T Function(Map<String, dynamic>) fromJson) async {
-//     final bodyString = await readAsString();
-//     final json = jsonDecode(bodyString) as Map<String, dynamic>;
-//     return fromJson(json);
-//   }
-// }
-
-// extension RequestJsonBody on Request {
-//   Future<T> bodyAsf<T>(T Function(Map<String, dynamic>) fromJson) async {
-//     final converter = const Utf8Decoder().fuse(const JsonDecoder());
-//     final dynamic decoded = await converter.bind(read()).first;
-
-//     if (decoded is! Map<String, dynamic>) {
-//       throw FormatException(
-//         'Expected a JSON object but got: ${decoded.runtimeType}',
-//       );
-//     }
-
-//     return fromJson(decoded);
-//   }
-// }
-
 part of '../coolson.dart';
 
 class JsonDtoConverter<T> extends Converter<dynamic, Iterable<T>> {
@@ -41,31 +18,17 @@ class JsonDtoConverter<T> extends Converter<dynamic, Iterable<T>> {
   }
 
   Stream<T> bindStream(Stream<dynamic> stream) {
-    return stream.transform(
-      StreamTransformer.fromHandlers(
-        handleData: (data, sink) {
-          try {
-            if (data is List) {
-              for (var i = 0; i < data.length; i++) {
-                final element = data[i];
-                for (final a in convert(element)) {
-                  sink.add(a);
-                }
-              }
-            } else {
-              for (final a in convert(data)) {
-                sink.add(a);
-              }
-            }
-          } catch (e) {
-            sink.addError(e);
-          }
-        },
-        handleError: (error, stackTrace, sink) {
-          sink.addError(error, stackTrace);
-        },
-      ),
-    );
+    return stream.expand<T>((data) {
+      try {
+        final converted = convert(data);
+        if (data is List) {
+          return converted;
+        }
+        return converted;
+      } catch (e) {
+        throw BadConversionException('DTO conversion error: $e');
+      }
+    });
   }
 }
 
@@ -88,66 +51,56 @@ abstract class JsonStreamDecoder<T> {
     return (encoding?.decoder ?? const Utf8Decoder())
         .fuse(const JsonDecoder())
         .bind(byteStream)
-        .transform<T>(
-          StreamTransformer.fromHandlers(
-            handleData: (data, sink) {
-              if (schema case final schema?) {
-                try {
-                  final validationResult = schema.validate(data);
-                  if (!validationResult.isValid) {
-                    sink.addError(SchemaValidationException(validationResult));
-                    return;
-                  }
-                } catch (e) {
-                  sink.addError(
-                    BadConversionException('DTO conversion error: $e'),
-                  );
-                  return;
-                }
-              }
-              try {
-                if (data is List) {
-                  for (var i = 0; i < data.length; i++) {
-                    final element = data[i];
-                    if (element is Map<String, dynamic>) {
-                      sink.add(fromJson(element));
-                    } else {
-                      sink.addError(
-                        BadConversionException(
-                          'Element $i is not a JSON object (${element.runtimeType})',
-                        ),
-                      );
-                    }
-                  }
-                } else if (data is Map<String, dynamic>) {
-                  sink.add(fromJson(data));
-                } else {
-                  sink.addError(
-                    BadConversionException(
-                      'Expected JSON object or array, got ${data.runtimeType}',
-                    ),
-                  );
-                }
-              } catch (e) {
-                sink.addError(
-                  BadConversionException('DTO conversion error: $e'),
+        .expand<T>((data) {
+          if (schema case final schema?) {
+            final validationResult = schema.validate(data);
+            if (!validationResult.isValid) {
+              throw SchemaValidationException(validationResult);
+            }
+          }
+          if (data is List) {
+            final result = <T>[];
+            for (var i = 0; i < data.length; i++) {
+              final element = data[i];
+              if (element is Map<String, dynamic>) {
+                result.add(fromJson(element));
+              } else {
+                throw BadConversionException(
+                  'Element $i is not a JSON object (${element.runtimeType})',
                 );
               }
-            },
-            handleError: (error, stackTrace, sink) {
-              sink.addError(
-                BadConversionException('JSON decoding error: $error'),
-              );
-            },
-          ),
-        );
+            }
+            return result;
+          } else if (data is Map<String, dynamic>) {
+            return [fromJson(data)];
+          }
+          throw BadConversionException(
+            'Expected JSON object or array, got ${data.runtimeType}',
+          );
+        });
   }
 
   Iterable<T> decodeIterable(Uint8List byteStream, {Encoding? encoding}) {
-    return (encoding?.decoder ?? const Utf8Decoder())
-        .fuse(const JsonDecoder())
-        .fuse(JsonDtoConverter(fromJson: fromJson))
-        .convert(byteStream);
+    final decoder = encoding?.decoder ?? const Utf8Decoder();
+    final decoded = decoder.convert(byteStream);
+    final json = jsonDecode(decoded);
+    if (json is Map<String, dynamic>) {
+      return [fromJson(json)];
+    }
+    return (json as List)
+        .map((e) => fromJson(e as Map<String, dynamic>))
+        .cast<T>();
+  }
+
+  /// Same as [decodeIterable] but accepts JSON string directly.
+  Iterable<T> decode(String jsonString) {
+    final json = jsonDecode(jsonString);
+    if (json is Map<String, dynamic>) {
+      return [fromJson(json)];
+    }
+    return (json as List)
+        .map((e) => fromJson(e as Map<String, dynamic>))
+        .cast<T>();
   }
 
   /// Transforms a byte stream into the target type [T].
@@ -187,4 +140,40 @@ class FirstJsonDecoder<BODY> extends JsonStreamDecoder<BODY> {
   @override
   Future<BODY> convert(Stream<List<int>> byteStream, {Encoding? encoding}) =>
       decodeStream(byteStream, encoding: encoding).first;
+}
+
+/// NDJSON Stream Decoder - processes one object per line.
+/// Ideal for true streaming when each JSON object is on its own line.
+class NdJsonDecoder<BODY> extends Converter<String, Iterable<BODY>> {
+  const NdJsonDecoder(this.fromJson);
+  final BODY Function(Map<String, dynamic>) fromJson;
+
+  @override
+  Iterable<BODY> convert(String input) {
+    final lines = input
+        .split('\n')
+        .where((l) => l.trim().isNotEmpty && !l.startsWith('}'));
+    return lines.map((line) {
+      final json = jsonDecode(line) as Map<String, dynamic>;
+      return fromJson(json);
+    }).cast<BODY>();
+  }
+
+  /// Decodes from a stream where each line is a JSON object.
+  Stream<BODY> decodeNdJsonStream(Stream<String> lineStream) {
+    return lineStream
+        .where((line) => line.trim().isNotEmpty && !line.startsWith('}'))
+        .map((line) {
+          final json = jsonDecode(line) as Map<String, dynamic>;
+          return fromJson(json);
+        });
+  }
+
+  /// Decodes from a stream of lines (each line is a JSON object).
+  Stream<BODY> decodeStream(Stream<String> lineStream) {
+    return lineStream.where((line) => line.trim().isNotEmpty).map((line) {
+      final json = jsonDecode(line) as Map<String, dynamic>;
+      return fromJson(json);
+    });
+  }
 }
