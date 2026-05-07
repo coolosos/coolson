@@ -16,7 +16,7 @@ environment:
   sdk: ">=3.10.0 <4.0.0"
 
 dependencies:
-  json_schema: any
+  json_schema: ^5.2.2
 
 dev_dependencies:
   mocktail: any
